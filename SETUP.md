@@ -30,7 +30,11 @@
 
 ## 3. 飞书（可选）
 
-需要 `lark-cli` 已登录主人的账号和助手机器人。
+需要 `lark-cli` 已登录主人的账号和助手机器人。要在收件箱界面里以主人本人身份直接回复飞书消息，用户账号还需要 `im:message.send_as_user` 权限；若尚未授予，运行：
+
+```bash
+lark-cli auth login --scope "im:message.send_as_user"
+```
 
 - `config.json` 的 `lark`：`self_open_id` 填主人的 open_id，`self_bot_ids` 填助手机器人的 app_id 和 open_id，`users` 和 `chats` 填要收哪些人的私聊、哪些群。不用飞书就把 `enabled` 设为 `false`。
 - `~/.agent-inbox/rules.json`：`identity` 填同样的 ID；`channels.auto_reply_chat_ids` 是允许助手开口的群，`task_only_chat_ids` 是只记待办不回复的群。问主人：哪些群可以让助手开口。没列进去的群助手不会回复。
