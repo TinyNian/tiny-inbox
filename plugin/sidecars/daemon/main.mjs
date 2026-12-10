@@ -191,6 +191,8 @@ async function handleRpc(action, payload = {}) {
       return callCore('POST', '/api/messages/todo', null, payload);
     case 'sync':
       return callCore('POST', '/api/sync', null, {});
+    case 'media_ensure':
+      return callCore('POST', '/api/media/ensure', null, payload);
     case 'media_b64':
       return callCore(
         'GET',

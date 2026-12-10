@@ -241,24 +241,34 @@ kbd { font: 11px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--fg3);
 .note.done em { color: var(--fg3) !important; }
 .note.new { animation: rise .2s ease-out; }
 
-/* 单条动作：悬停浮出 / 点选 / 右键 */
+/* 单条动作：鼠标在消息本体上时，本体右上角出现小工具条；右键是同一份菜单 */
 .tools {
-  position: absolute; left: 46px; top: -4px; display: none; z-index: 3; white-space: nowrap;
+  position: absolute; left: 0; top: 0; display: none; z-index: 3; white-space: nowrap;
   background: var(--bg); border-radius: 15px; padding: 2px; gap: 0;
   box-shadow: 0 0 0 1px var(--line), 0 4px 12px -4px rgba(0, 0, 0, .22);
 }
-.tbtn { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px 0 7px; border-radius: 13px; font-size: 12px; color: var(--fg2); }
-.tbtn:hover { background: var(--bg3); color: var(--fg); }
-.tbtn svg { width: 14px; height: 14px; flex: none; }
-.pop[data-act="hover"] .msg.in:hover .tools,
-.pop[data-act="hover"] .msg.in.menu-on .tools { display: flex; animation: fade .1s ease-out; }
+.tools .ibtn { width: 28px; height: 26px; border-radius: 13px; }
+.msg.in.hot .tools, .msg.in.menu-on .tools { display: flex; animation: fade .1s ease-out; }
+.pop:has(.pickbar) .msg .tools { display: none !important; }
 .pop[data-act="select"] .msg.in { cursor: pointer; }
 .pop[data-act="select"] .msg.in:hover .bubble,
 .pop[data-act="select"] .msg.in:hover .card { box-shadow: inset 0 0 0 1px var(--edge); }
 .msg.picked .bubble, .msg.picked .card, .msg.picked .file { background: var(--sky-soft); box-shadow: inset 0 0 0 1.5px var(--sky) !important; }
 .msg.picked .shot, .msg.picked .video { outline: 2px solid var(--sky); outline-offset: 2px; }
-.pickbar { display: flex; align-items: center; gap: 2px; padding: 0 0 8px; font-size: 12.5px; animation: rise .16s ease-out; flex: none; }
-.pickbar-n { color: var(--fg2); margin-right: 6px; padding-left: 6px; font-weight: 600; }
+.pickbar {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 7px 8px 7px 10px; font-size: 13px; animation: rise .16s ease-out; flex: none;
+  background: var(--sky); color: #fff; border-radius: 14px; box-shadow: 0 6px 18px -8px var(--sky);
+}
+.pickbar-n { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; }
+.pickbar-n b { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #fff; color: var(--sky); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; }
+.pickbar-n i { font-style: normal; font-weight: 400; opacity: .8; font-size: 12px; }
+.pickbar .sp { flex: 1; }
+.btn.pk { flex: none; width: auto; display: inline-flex; flex-direction: row; align-items: center; gap: 5px; height: 28px; padding: 0 11px 0 9px; border-radius: 14px; color: #fff; background: rgba(255, 255, 255, .16); font-weight: 600; white-space: nowrap; }
+.btn.pk svg { width: 14px; height: 14px; }
+.btn.pk:hover { background: rgba(255, 255, 255, .3); }
+.btn.pk.main { background: #fff; color: var(--sky); }
+.btn.pk.main:hover { background: rgba(255, 255, 255, .88); }
+.btn.pk.x { padding: 0; width: 28px; justify-content: center; background: transparent; }
 
 .menu {
   position: absolute; z-index: 40; min-width: 200px; max-width: 280px; padding: 5px;
@@ -863,5 +873,3 @@ button.lg:hover .lg-q { color: var(--fg); }
 .hx-stamp, .mx-date, .seg, .seg button { white-space: nowrap; }
 .seg { flex: none; }
 .feed-t { margin: 12px 0 -6px 42px; font-size: 15px; font-weight: 700; line-height: 1.4; }
-/* 多选进行中不再浮出单条工具条 */
-.pop:has(.pickbar) .msg .tools { display: none !important; }

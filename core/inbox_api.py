@@ -284,6 +284,27 @@ def _format_lark_send_error(parsed: dict[str, Any], raw: str) -> str:
     return str(fallback or "未知错误").strip()[:600]
 
 
+def ensure_media_for_messages(uids: list[str]) -> dict[str, list[str]]:
+    """把这些消息里的图片下载到本机，返回每条消息的图片文件路径。交给新会话的 agent 读图用。"""
+    out: dict[str, list[str]] = {}
+    for msg in inbox_store.get_messages_by_uids(uids):
+        if msg.get("source") != "lark":
+            continue
+        keys = inbox_threads.parse_content(str(msg.get("msg_type") or ""), str(msg.get("content") or "")).get("images") or []
+        mid = str(msg.get("message_id") or "")
+        paths: list[str] = []
+        for key in keys[:12]:
+            data, _mime, _err = fetch_lark_image_bytes(mid, key, channel=str(msg.get("channel") or ""))
+            if not data:
+                continue
+            hit = next((p for p in sorted(MEDIA_DIR.glob(f"{key}.*")) if p.is_file() and p.stat().st_size > 0), None)
+            if hit:
+                paths.append(str(hit))
+        if keys:
+            out[str(msg["uid"])] = paths
+    return out
+
+
 def send_reply_for_message(uid: str, body: str, identity: str = "user", quote: bool = False) -> dict[str, Any]:
     msg = inbox_store.get_message_detail(uid)
     if not msg:
@@ -1161,6 +1182,11 @@ def make_handler(token: str, sync_callback: Callable[[], dict[str, Any]] | None 
                 quote = bool(body.get("quote", False))
                 res = send_reply_for_message(uid=uid, body=text, identity=identity, quote=quote)
                 self._send_json(res, 200 if res.get("ok") else 400)
+                return
+
+            if path == "/api/media/ensure":
+                uids = [str(u) for u in body.get("uids") or [] if isinstance(u, str)][:20]
+                self._send_json({"ok": True, "files": ensure_media_for_messages(uids)})
                 return
 
             if path == "/api/messages/todo":

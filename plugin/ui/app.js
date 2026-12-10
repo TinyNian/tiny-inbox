@@ -50,6 +50,7 @@
     reply: (p) => ['POST', '/api/messages/reply', null, p],
     sync: () => ['POST', '/api/sync', null, {}],
     avatars: (p) => ['POST', '/api/avatars/batch', null, p],
+    media_ensure: (p) => ['POST', '/api/media/ensure', null, p],
     media_b64: (p) => ['GET', `/api/media/lark-b64/${enc(p.message_id)}/${enc(p.file_key)}`, { channel: p.channel }],
     shortcuts: () => ['GET', '/api/shortcuts'],
     save_shortcuts: (p) => ['POST', '/api/shortcuts', null, p],

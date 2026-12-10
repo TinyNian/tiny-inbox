@@ -522,12 +522,13 @@
     }
 
     /* ───────── 对话流 ───────── */
+    // 气泡右上角的小工具条：常用动作只放图标，「更多」点开的菜单里每一项都带文字
     function toolsHtml() {
       return `<div class="tools">
-        <button class="tbtn" data-do="m:todo" type="button">${icon('todo')}转待办</button>
-        <button class="tbtn" data-do="m:session" type="button">${icon('session')}开新会话</button>
-        <button class="tbtn" data-do="m:pick" type="button">${icon('pick')}多选</button>
-        <button class="tbtn" data-menu="msg" type="button">${icon('more')}更多</button>
+        <button class="ibtn" data-do="m:todo" title="转待办" type="button">${icon('todo')}</button>
+        <button class="ibtn" data-do="m:session" title="针对这条开新会话" type="button">${icon('session')}</button>
+        <button class="ibtn" data-do="m:pick" title="多选，一起处理" type="button">${icon('pick')}</button>
+        <button class="ibtn" data-menu="msg" title="更多" type="button">${icon('more')}</button>
       </div>`;
     }
     function partsHtml(m) {
@@ -623,12 +624,13 @@
     }
     function pickbarInner() {
       const n = state.picked.size;
-      return `<span class="pickbar-n">已选 ${n} 条，点其他消息继续选</span>
-        <button class="btn plain" data-do="p:todo" type="button">${icon('todo')}转待办</button>
-        <button class="btn plain" data-do="p:session" type="button">${icon('session')}开新会话</button>
-        <button class="btn plain" data-menu="pflow" type="button">${icon('bolt')}快捷工作流</button>
-        ${n === 1 ? `<button class="btn plain" data-menu="pfix" type="button">${icon('pencil')}${AN()}处置</button>` : ''}
-        <span class="sp"></span><button class="btn plain" data-do="p:clear" type="button">取消</button>`;
+      return `<span class="pickbar-n"><b>${n}</b>已选 ${n} 条<i>点其他消息继续选</i></span>
+        <span class="sp"></span>
+        <button class="btn pk main" data-do="p:session" type="button">${icon('session')}开新会话</button>
+        <button class="btn pk" data-do="p:todo" type="button">${icon('todo')}转待办</button>
+        <button class="btn pk" data-menu="pflow" type="button">${icon('bolt')}快捷工作流</button>
+        ${n === 1 ? `<button class="btn pk" data-menu="pfix" type="button">${icon('pencil')}${AN()}处置</button>` : ''}
+        <button class="btn pk x" data-do="p:clear" title="取消多选  Esc" type="button">${icon('x')}</button>`;
     }
     const noReply = (t) => t.kind === 'feed' || (isDoc(t) && /no-?reply|notifications?@|server@/i.test(t.from_email || ''));
     function cboxHtml(t) {
@@ -1038,7 +1040,7 @@
     }
 
     /* ───────── 新会话 ───────── */
-    function msgBlock(t, m) {
+    function msgBlock(t, m, files) {
       const body = m.text || (m.card ? `${m.card.title}\n${m.card.body}` : '') || (m.file ? `[文件] ${m.file.name}` : '') || (m.video ? `[视频] ${m.video.name}` : '') || ((m.images || []).length ? '[图片]' : '');
       return [
         `- 来源：${m.channel || t.title}`,
@@ -1048,6 +1050,9 @@
         ...(m.subject ? [`- 主题：${m.subject}`] : []),
         ...(m.botReply ? [`- ${AN()}此前自动回复：${m.botReply.text}`] : []),
         '', '正文：', String(body).slice(0, 3000),
+        ...((m.images || []).length ? ['', ...(files && files.length
+          ? [`图片（已存到本机，共 ${files.length} 张，用读文件的工具直接打开看）：`, ...files.map((f) => `- ${f}`)]
+          : [`这条消息带 ${(m.images || []).length} 张图片，没能下载到本机，处理时请说明看不到图片。`])] : []),
       ].join('\n');
     }
     async function startSession({ title, prompt, uids }) {
@@ -1058,12 +1063,18 @@
       else toast((res && res.error) || '新建会话失败', 'err');
       return res || { ok: false };
     }
-    function sessionForMsgs(msgs, flow, t = curData()) {
+    async function sessionForMsgs(msgs, flow, t = curData()) {
       if (!t || !msgs.length) return undefined;
+      let files = {};
+      if (msgs.some((m) => (m.images || []).length)) {
+        toast('正在把图片存到本机…');
+        const res = await call('media_ensure', { uids: msgs.map((m) => m.uid) }).catch(() => null);
+        if (res && res.ok) files = res.files || {};
+      }
       const lead = flow ? flow.prompt : (msgs.length > 1 ? SESSION_LEAD.replace('这条', `这 ${msgs.length} 条`) : SESSION_LEAD);
       const who = msgs[0].from.name;
       const title = flow ? `${flow.label}：${who}` : `处理消息：${who}${msgs[0].subject ? ` · ${msgs[0].subject.slice(0, 16)}` : ''}`;
-      return startSession({ title, prompt: [lead, '', msgs.map((m) => msgBlock(t, m)).join('\n\n---\n\n')].join('\n'), uids: msgs.map((m) => m.uid) });
+      return startSession({ title, prompt: [lead, '', msgs.map((m) => msgBlock(t, m, files[m.uid])).join('\n\n---\n\n')].join('\n'), uids: msgs.map((m) => m.uid) });
     }
     function sessionForThread(flow) {
       const t = curData();
@@ -1125,8 +1136,8 @@
       call('shortcuts').then((r) => { if (r.ok) data.shortcuts = r.shortcuts || []; });
     }
     const flowItems = (scope) => (flows().length ? [{ cap: '快捷工作流' }, ...flows().map((f) => ({ label: f.label, icon: 'bolt', do: `${scope}:flow:${f.id}` }))] : []);
-    const msgMenu = (full) => [
-      ...(full ? [{ label: '转待办', icon: 'todo', do: 'm:todo' }, { label: '针对这条开新会话', icon: 'session', do: 'm:session' }, { label: '多选，一起处理', icon: 'pick', do: 'm:pick' }, { sep: 1 }] : []),
+    const msgMenu = () => [
+      { label: '转待办', icon: 'todo', do: 'm:todo' }, { label: '针对这条开新会话', icon: 'session', do: 'm:session' }, { label: '多选，一起处理', icon: 'pick', do: 'm:pick' }, { sep: 1 },
       ...flowItems('m'), ...(flows().length ? [{ sep: 1 }] : []), { label: `${AN()}处置与纠偏`, icon: 'pencil', do: 'm:fix' },
     ];
     const threadMenu = () => [
@@ -1509,7 +1520,7 @@
         const kind = menuBtn.dataset.menu;
         const msgEl = menuBtn.closest('.msg');
         const msg = msgEl ? msgByUid(msgEl.dataset.uid) : null;
-        if (kind === 'msg') { openMenu(msgMenu(false), menuBtn, { prefer: 'left', ctx: { msg, anchor: menuBtn } }); msgEl.classList.add('menu-on'); }
+        if (kind === 'msg') { openMenu(msgMenu(), menuBtn, { prefer: 'left', ctx: { msg, anchor: menuBtn } }); msgEl.classList.add('menu-on'); }
         else if (kind === 'thread') openMenu(threadMenu(), menuBtn, { prefer: 'left' });
         else if (kind === 'inbox') openMenu(inboxMenu(), menuBtn);
         else if (kind === 'pflow') openMenu(flowItems('p').length ? flowItems('p') : [{ cap: '还没有快捷工作流，在「邮箱与工作流」里加' }], menuBtn);
@@ -1553,7 +1564,7 @@
       const msgEl = e.target.closest('.msg.in');
       if (msgEl && !inMenu) {
         if (msgEl.classList.contains('folded')) { msgByUid(msgEl.dataset.uid).opened = true; fillStream(true); return undefined; }
-        if ((state.act === 'select' || state.picked.size || e.metaKey || e.ctrlKey || e.shiftKey) && !String(win.getSelection()).trim() && !e.target.closest('.tools, a')) {
+        if ((state.act === 'select' || state.picked.size || e.metaKey || e.ctrlKey || e.shiftKey) && !String(win.getSelection()).trim() && e.target.closest(BODY) && !e.target.closest('a')) {
           const uid = msgEl.dataset.uid;
           if (state.picked.has(uid)) state.picked.delete(uid); else state.picked.add(uid);
           fillMain({ keepScroll: true });
@@ -1561,30 +1572,28 @@
       }
       return undefined;
     });
-    // 悬浮工具条：鼠标进入一条消息时放到鼠标上方，之后停在原地等着被点；
-    // 只有鼠标在长消息里离它远了（超过 90px）才挪过来，往它那边移动时不会跟着跑
-    pop.addEventListener('mousemove', (e) => {
-      const msgEl = e.target.closest && e.target.closest('.msg.in');
-      if (!msgEl || msgEl.classList.contains('menu-on') || e.target.closest('.tools')) return;
-      const tools = $('.tools', msgEl), box = streamEl();
-      if (!tools || !box) return;
+    // 工具条贴在消息本体的右上角，只在鼠标移到本体上时出现，出现后不跟着鼠标动；
+    // 消息很长、顶边滚出去时停在可见范围的顶部
+    const BODY = '.bubble, .shot, .card, .file, .video, .mail-head, .mail-body, .feed-t';
+    pop.addEventListener('mouseover', (e) => {
+      const body = e.target.closest && e.target.closest(BODY);
+      const rowEl = e.target.closest && e.target.closest('.msg.in');
+      // 出现后，鼠标只要还在这条消息这一行里就留着，方便移过去点
+      $$('.msg.in.hot').forEach((el) => { if (el !== rowEl) el.classList.remove('hot'); });
+      const msgEl = body && body.closest('.msg.in');
+      if (!msgEl || state.picked.size || msgEl.classList.contains('hot')) return;
+      const bar = $('.tools', msgEl), box = streamEl();
+      if (!bar || !box) return;
+      msgEl.classList.add('hot');
+      const parts = $$(BODY, msgEl).map((el) => el.getBoundingClientRect());
       const mr = msgEl.getBoundingClientRect(), br = box.getBoundingClientRect();
-      const w = tools.offsetWidth || 250, h = tools.offsetHeight || 30;
-      if (tools.dataset.set === '1') {
-        const tr = tools.getBoundingClientRect();
-        const dy = e.clientY < tr.top ? tr.top - e.clientY : e.clientY - tr.bottom;
-        const dx = e.clientX < tr.left ? tr.left - e.clientX : e.clientX > tr.right ? e.clientX - tr.right : 0;
-        if (dy < 90 && dx < 220) return;
-      }
-      const y = Math.max(10 - h, Math.min(mr.height - h, e.clientY - mr.top - h - 10));
-      const x = Math.max(br.left + 8, Math.min(br.right - w - 14, e.clientX - w / 2)) - mr.left;
-      tools.style.top = `${y}px`; tools.style.left = `${x}px`; tools.dataset.set = '1';
+      const w = bar.offsetWidth || 120;
+      const right = Math.max(...parts.map((r) => r.right));
+      const top = Math.min(...parts.map((r) => r.top));
+      bar.style.left = `${Math.max(br.left + 8, Math.min(right - w + 10, br.right - w - 10)) - mr.left}px`;
+      bar.style.top = `${Math.max(top, br.top + 16) - mr.top - 16}px`;
     });
-    pop.addEventListener('mouseout', (e) => {
-      const msgEl = e.target.closest && e.target.closest('.msg.in');
-      if (!msgEl || (e.relatedTarget && msgEl.contains(e.relatedTarget))) return;
-      const tools = $('.tools', msgEl); if (tools) delete tools.dataset.set;
-    });
+    pop.addEventListener('mouseleave', () => $$('.msg.in.hot').forEach((el) => el.classList.remove('hot')));
     pop.addEventListener('contextmenu', (e) => {
       const todoEl = e.target.closest('.todo[data-todo]');
       if (todoEl) {
@@ -1596,11 +1605,11 @@
       const rowEl = e.target.closest('.row[data-id]');
       if (rowEl && state.view === 'inbox' && rowEl.dataset.id === state.tid) { e.preventDefault(); return openMenu(threadMenu(), { x: e.clientX, y: e.clientY }); }
       const msgEl = e.target.closest('.msg.in');
-      if (!msgEl || e.target.closest('a, .tools')) return;
+      if (!msgEl || e.target.closest('a') || !e.target.closest(BODY)) return;
       const msg = msgByUid(msgEl.dataset.uid);
       if (!msg) return;
       e.preventDefault();
-      openMenu(msgMenu(true), { x: e.clientX, y: e.clientY }, { ctx: { msg, anchor: $('.bubble, .mail-head, .shot, .card, .file, .video', msgEl) || msgEl } });
+      openMenu(msgMenu(), { x: e.clientX, y: e.clientY }, { ctx: { msg, anchor: $('.bubble, .mail-head, .shot, .card, .file, .video', msgEl) || msgEl } });
     });
     pop.addEventListener('input', (e) => {
       if (e.target.id === 'q') { state.query = e.target.value; searchRemote(); fillList(); }

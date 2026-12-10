@@ -47,6 +47,7 @@
     today: (p) => get('/api/today', { period: p.period || 'today' }),
     thread_ack: (p) => post('/api/threads/ack', p), thread_archive: (p) => post('/api/threads/archive', p), todo_done: (p) => post('/api/todos/done', p), triage: (p) => post('/api/messages/triage', p), action_add: (p) => post('/api/actions', p),
     todo: (p) => post('/api/messages/todo', p), reply: (p) => post('/api/messages/reply', p), sync: () => post('/api/sync'),
+    media_ensure: (p) => post('/api/media/ensure', p),
     media_b64: (p) => get(`/api/media/lark-b64/${enc(p.message_id)}/${enc(p.file_key)}`, { channel: p.channel || '' }),
     avatars: (p) => post('/api/avatars/batch', p), shortcuts: () => get('/api/shortcuts'), save_shortcuts: (p) => post('/api/shortcuts', p),
     feedback_list: (p) => get('/api/feedback', { status: p.status || 'open' }), feedback_add: (p) => post('/api/feedback', p), feedback_resolve: (p) => post('/api/feedback/resolve', p),
