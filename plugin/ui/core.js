@@ -1179,14 +1179,15 @@
       if (!ta || !t || !td || state.busy.send) return;
       const text = ta.value.trim();
       if (!text) return;
-      const target = state.picked.size === 1 ? [...state.picked][0] : td.reply_uid;
+      const pickedOne = state.picked.size === 1;
+      const target = pickedOne ? [...state.picked][0] : td.reply_uid;
       const errEl = $('.send-err');
       if (!target) { if (errEl) { errEl.textContent = '这段对话里没有可以回复的消息'; errEl.hidden = false; } return; }
       const asXn = (state.who === 'xn' && t.kind === 'group') || t.with_bot;
       state.busy.send = true;
       const box = ta.closest('.cbox'); box.classList.add('sending'); ta.disabled = true;
       if (errEl) errEl.hidden = true;
-      const res = await call('reply', { uid: target, body: text, identity: asXn ? 'bot' : 'user' });
+      const res = await call('reply', { uid: target, body: text, identity: asXn ? 'bot' : 'user', quote: pickedOne });
       state.busy.send = false;
       if (!ta.isConnected) { if (!res.ok) toast(res.error || '没发出去', 'err'); return; }
       box.classList.remove('sending'); ta.disabled = false;

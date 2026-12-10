@@ -247,7 +247,7 @@ def _sync_legacy_jsonl_ack(uids: list[str] | None = None, ack_all: bool = False,
         pass
 
 
-def send_reply_for_message(uid: str, body: str, identity: str = "user") -> dict[str, Any]:
+def send_reply_for_message(uid: str, body: str, identity: str = "user", quote: bool = False) -> dict[str, Any]:
     msg = inbox_store.get_message_detail(uid)
     if not msg:
         return {"ok": False, "error": "找不到该消息"}
@@ -267,9 +267,18 @@ def send_reply_for_message(uid: str, body: str, identity: str = "user") -> dict[
             # 同事私聊 主人 本人时强制使用 主人 本人身份
             eff_identity = "user"
 
-        message_id = str(msg.get("message_id") or "")
-        if not message_id.startswith("om_"):
-            return {"ok": False, "error": f"无效的飞书消息 ID：{message_id}"}
+        chat_id = str(msg.get("chat_id") or "").strip()
+        message_id = str(msg.get("message_id") or "").strip()
+        if quote:
+            if not message_id.startswith("om_"):
+                return {"ok": False, "error": f"无效的飞书消息 ID：{message_id}"}
+            target_args = ["--reply", message_id]
+        elif chat_id.startswith("oc_"):
+            target_args = ["--to", chat_id]
+        elif message_id.startswith("om_"):
+            target_args = ["--reply", message_id]
+        else:
+            return {"ok": False, "error": f"缺少可用的飞书会话 ID 或消息 ID：{chat_id or message_id}"}
 
         proc = subprocess.run(
             [
@@ -277,8 +286,7 @@ def send_reply_for_message(uid: str, body: str, identity: str = "user") -> dict[
                 str(FAST_SEND_SCRIPT),
                 "--as",
                 eff_identity,
-                "--reply",
-                message_id,
+                *target_args,
                 "--text",
                 text,
                 "--force-resend",
@@ -314,7 +322,7 @@ def send_reply_for_message(uid: str, body: str, identity: str = "user") -> dict[
         )
         _sync_legacy_jsonl_ack([uid], acked=True)
         publish_update("reply_sent")
-        return {"ok": True, "reply": rec, "identity": eff_identity}
+        return {"ok": True, "reply": rec, "identity": eff_identity, "quote": bool(quote)}
 
     if source == "agently_mail":
         cfg = _load_json_file(CONFIG_PATH, {})
@@ -1113,7 +1121,8 @@ def make_handler(token: str, sync_callback: Callable[[], dict[str, Any]] | None 
                 uid = str(body.get("uid") or "").strip()
                 text = str(body.get("body") or "").strip()
                 identity = str(body.get("identity") or "user").strip()
-                res = send_reply_for_message(uid=uid, body=text, identity=identity)
+                quote = bool(body.get("quote", False))
+                res = send_reply_for_message(uid=uid, body=text, identity=identity, quote=quote)
                 self._send_json(res, 200 if res.get("ok") else 400)
                 return
 
