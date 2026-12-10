@@ -1008,6 +1008,34 @@ def run_daemon() -> int:
     return 0
 
 
+def _check_lark_reply_scope() -> str | None:
+    try:
+        proc = subprocess.run(
+            ["lark-cli", "auth", "status", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    raw = (proc.stdout or "").strip()
+    start = raw.find("{")
+    if proc.returncode != 0 or start < 0:
+        return None
+    try:
+        data = json.loads(raw[start:])
+    except json.JSONDecodeError:
+        return None
+    user_info = (data.get("identities") or {}).get("user") or {}
+    if not user_info.get("available"):
+        return '未登录用户身份（界面直接回复飞书消息会失败，请运行：lark-cli auth login --scope "im:message.send_as_user"）'
+    scopes = set(str(user_info.get("scope") or "").split())
+    if "im:message.send_as_user" not in scopes:
+        return '缺少 im:message.send_as_user（界面直接回复飞书消息会失败，请运行：lark-cli auth login --scope "im:message.send_as_user"）'
+    return "正常（已授权 im:message.send_as_user）"
+
+
 def cmd_status() -> int:
     cfg = load_config()
     with inbox_lock():
@@ -1033,6 +1061,10 @@ def cmd_status() -> int:
         f"飞书白名单：{len(lark_cfg.get('users') or [])} 个私聊 + {len(lark_cfg.get('chats') or [])} 个群"
         f"（轮询间隔 {lark_cfg.get('poll_interval_sec', 30)}s）"
     )
+    if lark_cfg.get("enabled", True):
+        scope_status = _check_lark_reply_scope()
+        if scope_status:
+            print(f"飞书回复权限：{scope_status}")
     for key in ("lark", "lark_ws", "agently_mail", "imap_mail"):
         info = health.get(key)
         if isinstance(info, dict):

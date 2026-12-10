@@ -247,6 +247,43 @@ def _sync_legacy_jsonl_ack(uids: list[str] | None = None, ack_all: bool = False,
         pass
 
 
+def _format_lark_send_error(parsed: dict[str, Any], raw: str) -> str:
+    resp = parsed.get("response")
+    if isinstance(resp, dict):
+        err_obj = resp.get("error")
+        if isinstance(err_obj, dict):
+            subtype = str(err_obj.get("subtype") or "").strip()
+            msg = str(err_obj.get("message") or "").strip()
+            hint = str(err_obj.get("hint") or "").strip()
+            code = err_obj.get("code")
+            if subtype == "missing_scope" or "missing required scope" in msg.lower():
+                m = re.search(r"missing required scope(?:\(s\))?:\s*(.+)$", msg, re.IGNORECASE)
+                scopes = m.group(1).strip() if m else ""
+                if scopes:
+                    return (
+                        f"缺少飞书权限 {scopes}，请在终端运行："
+                        f'lark-cli auth login --scope "{scopes}" 完成授权后重试'
+                    )
+            parts: list[str] = []
+            if msg:
+                parts.append(f"{msg}（code={code}）" if code is not None else msg)
+            elif code is not None:
+                parts.append(f"错误码 {code}")
+            if hint:
+                parts.append(hint)
+            if parts:
+                return "；".join(parts)[:600]
+        elif isinstance(err_obj, str) and err_obj.strip():
+            return err_obj.strip()[:600]
+
+    top_err = parsed.get("error")
+    if isinstance(top_err, str) and top_err.strip():
+        return top_err.strip()[:600]
+
+    fallback = resp if isinstance(resp, str) and resp.strip() else raw
+    return str(fallback or "未知错误").strip()[:600]
+
+
 def send_reply_for_message(uid: str, body: str, identity: str = "user") -> dict[str, Any]:
     msg = inbox_store.get_message_detail(uid)
     if not msg:
@@ -297,7 +334,7 @@ def send_reply_for_message(uid: str, body: str, identity: str = "user") -> dict[
             with contextlib.suppress(json.JSONDecodeError):
                 parsed = json.loads(raw[start:])
         if proc.returncode != 0 or not parsed.get("ok"):
-            err = str(parsed.get("response") or parsed.get("error") or raw)[:280]
+            err = _format_lark_send_error(parsed, raw)
             return {"ok": False, "error": f"飞书发送失败：{err}"}
 
         ext_ids = parsed.get("message_ids") or []
