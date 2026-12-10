@@ -56,6 +56,8 @@ SETUP.md 是写给 agent 读的。把这句话交给你的 agent 就行：
 
 接口说明和例子在 [docs/DEVELOPING.md](docs/DEVELOPING.md)。
 
+助手值守的判定流程、每次给模型带什么、怎样让它知道自己在哪个对话里，在 [docs/WATCHER.md](docs/WATCHER.md)。
+
 ## 目录
 
 ```

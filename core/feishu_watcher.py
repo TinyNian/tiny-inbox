@@ -752,7 +752,7 @@ def process_pending(dry_run: bool = False, max_batch: int = 12) -> dict[str, Any
             for it in items:
                 if it.get("source") != "lark":
                     continue
-                if it.get("acked") or it.get("watcher_done"):
+                if it.get("watcher_done") or (it.get("acked") and not it.get("owner_pending")):
                     continue
                 # 超过阈值的陈旧消息不自动回，避免重启后挖坟刷屏
                 age_sec = now_ts - float(it.get("received_ts") or now_ts)

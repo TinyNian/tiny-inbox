@@ -457,7 +457,8 @@ def poll_lark_once(cfg: dict[str, Any], seed_only: bool = False) -> tuple[int, l
                 msg_type = str(msg.get("msg_type") or "text")
                 if msg_type == "system":
                     continue
-                if self_open_id and sender_id == self_open_id:
+                is_owner_msg = bool(self_open_id and sender_id == self_open_id)
+                if is_owner_msg:
                     # 主人自己的发言一般不入库；在群里点名叫助手的那几句要留下，交给值守当指令
                     owner_followup = channel_label.startswith("群聊:") and follows_assistant
                     if not (owner_followup or owner_calls_assistant(channel_label, str(msg.get("content") or ""))):
@@ -488,7 +489,9 @@ def poll_lark_once(cfg: dict[str, Any], seed_only: bool = False) -> tuple[int, l
                         "link": str(msg.get("message_app_link") or ""),
                         "sent_at": str(msg.get("create_time") or now_str()),
                         "received_ts": int(time.time()),
-                        "acked": False,
+                        # 主人自己的话不算他的未读，但还要过一次值守（owner_pending）
+                        "acked": is_owner_msg,
+                        "owner_pending": is_owner_msg,
                         "delivered_sessions": [],
                         "owner_followup": owner_followup,
                     }
@@ -840,7 +843,8 @@ def ingest_lark_ws_event(obj: dict[str, Any], cfg: dict[str, Any]) -> int:
         "link": "",
         "sent_at": sent_at,
         "received_ts": int(time.time()),
-        "acked": False,
+        "acked": is_owner,
+        "owner_pending": is_owner,
         "delivered_sessions": [],
         "via": "ws_event",
     }
