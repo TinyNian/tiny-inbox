@@ -126,7 +126,7 @@ def build_digest(period: str = "today") -> dict[str, Any]:
         f"## 消息沟通{'周报' if period_key == 'week' else '日报'} · {period_label}",
         "",
         f"- 收件总计：{total} 条（飞书 {len(lark_msgs)} 条，邮件 {len(mail_msgs)} 条）",
-        f"- 仍未处理：{len(unread_msgs)} 条｜{inbox_profile.profile()["assistant_name"]}自动回复：{len(bot_replied)} 条｜提取待办：{len(tasks)} 条｜手动发出回复：{len(manual_replies)} 条",
+        f"- 仍未处理：{len(unread_msgs)} 条｜{inbox_profile.profile()['assistant_name']}自动回复：{len(bot_replied)} 条｜提取待办：{len(tasks)} 条｜手动发出回复：{len(manual_replies)} 条",
     ]
     if pending_highlights:
         md_lines.extend(["", "### 尚未处理"])

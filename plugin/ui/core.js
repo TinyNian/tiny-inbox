@@ -16,6 +16,7 @@
     more: '<circle cx="5" cy="12" r="1.2" class="f"/><circle cx="12" cy="12" r="1.2" class="f"/><circle cx="19" cy="12" r="1.2" class="f"/>',
     session: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
     todo: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
+    pick: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="m14 16.6 2 2 3.6-4"/>',
     archive: '<rect x="3" y="4" width="18" height="5" rx="1.2"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>',
     up: '<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
@@ -523,9 +524,10 @@
     /* ───────── 对话流 ───────── */
     function toolsHtml() {
       return `<div class="tools">
-        <button class="ibtn" data-do="m:todo" title="转待办" type="button">${icon('todo')}</button>
-        <button class="ibtn" data-do="m:session" title="针对这条开新会话" type="button">${icon('session')}</button>
-        <button class="ibtn" data-menu="msg" title="更多" type="button">${icon('more')}</button>
+        <button class="tbtn" data-do="m:todo" type="button">${icon('todo')}转待办</button>
+        <button class="tbtn" data-do="m:session" type="button">${icon('session')}开新会话</button>
+        <button class="tbtn" data-do="m:pick" type="button">${icon('pick')}多选</button>
+        <button class="tbtn" data-menu="msg" type="button">${icon('more')}更多</button>
       </div>`;
     }
     function partsHtml(m) {
@@ -617,13 +619,11 @@
       return bits.join('<s>·</s>');
     }
     function headHtml(t) {
-      return `<div class="head" data-drag><div class="head-t"><div class="head-name">${esc(isDoc(t) ? t.from_name : t.title)}</div><div class="head-sub">${subHtml(t)}</div></div>
-        <button class="pill" data-do="t:session" title="在新会话处理  N" type="button">${icon('session')}在新会话处理</button>
-        <button class="ibtn" data-menu="thread" title="更多" type="button">${icon('more')}</button></div>`;
+      return `<div class="head" data-drag><div class="head-t"><div class="head-name">${esc(isDoc(t) ? t.from_name : t.title)}</div><div class="head-sub">${subHtml(t)}</div></div></div>`;
     }
     function pickbarInner() {
       const n = state.picked.size;
-      return `<span class="pickbar-n">已选 ${n} 条</span>
+      return `<span class="pickbar-n">已选 ${n} 条，点其他消息继续选</span>
         <button class="btn plain" data-do="p:todo" type="button">${icon('todo')}转待办</button>
         <button class="btn plain" data-do="p:session" type="button">${icon('session')}开新会话</button>
         <button class="btn plain" data-menu="pflow" type="button">${icon('bolt')}快捷工作流</button>
@@ -1058,8 +1058,7 @@
       else toast((res && res.error) || '新建会话失败', 'err');
       return res || { ok: false };
     }
-    function sessionForMsgs(msgs, flow) {
-      const t = curData();
+    function sessionForMsgs(msgs, flow, t = curData()) {
       if (!t || !msgs.length) return undefined;
       const lead = flow ? flow.prompt : (msgs.length > 1 ? SESSION_LEAD.replace('这条', `这 ${msgs.length} 条`) : SESSION_LEAD);
       const who = msgs[0].from.name;
@@ -1127,12 +1126,15 @@
     }
     const flowItems = (scope) => (flows().length ? [{ cap: '快捷工作流' }, ...flows().map((f) => ({ label: f.label, icon: 'bolt', do: `${scope}:flow:${f.id}` }))] : []);
     const msgMenu = (full) => [
-      ...(full ? [{ label: '转待办', icon: 'todo', do: 'm:todo' }, { label: '针对这条开新会话', icon: 'session', do: 'm:session' }, { sep: 1 }] : []),
+      ...(full ? [{ label: '转待办', icon: 'todo', do: 'm:todo' }, { label: '针对这条开新会话', icon: 'session', do: 'm:session' }, { label: '多选，一起处理', icon: 'pick', do: 'm:pick' }, { sep: 1 }] : []),
       ...flowItems('m'), ...(flows().length ? [{ sep: 1 }] : []), { label: `${AN()}处置与纠偏`, icon: 'pencil', do: 'm:fix' },
     ];
     const threadMenu = () => [
-      { label: '整段转待办', icon: 'todo', do: 't:todo', kbd: 'T' }, { label: '归档', icon: 'archive', do: 't:archive', kbd: 'E' },
-      { label: '标为未读', icon: 'dot', do: 't:unread' }, ...(flows().length ? [{ sep: 1 }] : []), ...flowItems('t'),
+      { label: '归档', icon: 'archive', do: 't:archive', kbd: 'E' }, { label: '标为未读', icon: 'dot', do: 't:unread' },
+    ];
+    const todoMenu = (td) => [
+      { label: '开新会话处理', icon: 'session', do: 'td:session' }, ...(flows().length ? [{ sep: 1 }] : []), ...flowItems('td'),
+      { sep: 1 }, { label: '回到原消息', icon: 'back', do: 'td:jump' }, { label: td.done ? '改回未完成' : '标为完成', icon: 'todo', do: 'td:done' },
     ];
     const inboxMenu = () => [
       { label: `${AN()}经手`, av: XN(), do: 'more:log' }, { label: `${AN()}值守`, icon: 'pencil', do: 'more:watch' }, { label: '邮箱与工作流', icon: 'mail', do: 'more:setup' },
@@ -1150,7 +1152,7 @@
       const inThread = t && state.view === 'inbox';
       const items = [];
       if (state.picked.size) items.push({ cap: `选中的 ${state.picked.size} 条消息` }, { label: '转待办', icon: 'todo', do: 'p:todo' }, { label: '开新会话', icon: 'session', do: 'p:session' }, ...flows().map((f) => ({ label: f.label, icon: 'bolt', do: `p:flow:${f.id}` })));
-      if (inThread) items.push({ cap: esc(t.title) }, { label: '在新会话处理', icon: 'session', do: 't:session', kbd: 'N' }, ...threadMenu().filter((i) => !i.sep && !i.cap));
+      if (inThread) items.push({ cap: esc(t.title) }, ...threadMenu());
       items.push({ cap: '收件箱' }, { label: '回到今天', av: XN(), do: 'home' }, ...inboxMenu().filter((i) => !i.sep));
       closeMenu();
       menuEl = doc.createElement('div');
@@ -1171,6 +1173,14 @@
     }
 
     /* ───────── 动作 ───────── */
+    // 主页的待办条目：取到它对应的那条消息，再按单条消息开新会话
+    async function sessionForTodo(td, flow) {
+      const th = await loadThread(td.thread_id, { around: td.uid });
+      const m = th && th.messages.find((x) => x.uid === td.uid);
+      if (!m) return toast('原消息取不到了，可能已经归档', 'err');
+      return sessionForMsgs([m], flow, th);
+    }
+    const todoByUid = (uid) => { let hit = null; Object.values(data.today).forEach((d) => [...(d.todos || []), ...(d.carry || [])].forEach((x) => { if (x.uid === uid) hit = x; })); return hit; };
     const msgByUid = (uid) => { const t = curData(); return t ? t.messages.find((m) => m.uid === uid) : null; };
     const pickedMsgs = () => [...state.picked].map(msgByUid).filter(Boolean);
     async function send() {
@@ -1316,7 +1326,15 @@
         closeMenu();
         return toast('已记入纠偏，改规则时会带上这条');
       }
+      if (scope === 'td') {
+        const td = ctx.todo; closeMenu();
+        if (!td) return undefined;
+        if (verb === 'jump') return jumpTo(td.uid, td.thread_id);
+        if (verb === 'done') return checkTodo(td.uid);
+        return sessionForTodo(td, verb === 'flow' ? flows().find((f) => f.id === arg) : undefined);
+      }
       if (scope === 'm' || scope === 'p') {
+        if (verb === 'pick') { closeMenu(); if (target.length) state.picked.add(target[0].uid); return fillMain({ keepScroll: true }); }
         if (verb === 'clear') { state.picked.clear(); return fillMain({ keepScroll: true }); }
         if (!target.length) return undefined;
         if (verb === 'fix') { const anchor = ctx.anchor || $(`.msg[data-uid="${cssEsc(target[0].uid)}"] .bubble, .msg[data-uid="${cssEsc(target[0].uid)}"]`); return openMenu(null, anchor, { html: fixHtml(target[0]), ctx: { msg: target[0] } }); }
@@ -1534,7 +1552,7 @@
       const msgEl = e.target.closest('.msg.in');
       if (msgEl && !inMenu) {
         if (msgEl.classList.contains('folded')) { msgByUid(msgEl.dataset.uid).opened = true; fillStream(true); return undefined; }
-        if (state.act === 'select' && !String(win.getSelection()).trim() && !e.target.closest('.tools')) {
+        if ((state.act === 'select' || state.picked.size || e.metaKey || e.ctrlKey || e.shiftKey) && !String(win.getSelection()).trim() && !e.target.closest('.tools, a')) {
           const uid = msgEl.dataset.uid;
           if (state.picked.has(uid)) state.picked.delete(uid); else state.picked.add(uid);
           fillMain({ keepScroll: true });
@@ -1542,7 +1560,29 @@
       }
       return undefined;
     });
+    // 悬浮工具条贴着鼠标所在的高度，长消息里也够得着；横向不超出消息区
+    pop.addEventListener('mousemove', (e) => {
+      const msgEl = e.target.closest && e.target.closest('.msg.in');
+      if (!msgEl || msgEl.classList.contains('menu-on') || e.target.closest('.tools')) return;
+      const tools = $('.tools', msgEl), box = streamEl();
+      if (!tools || !box) return;
+      const mr = msgEl.getBoundingClientRect(), br = box.getBoundingClientRect();
+      const w = tools.offsetWidth || 250, h = tools.offsetHeight || 30;
+      // 放在鼠标上方，不盖住正在看的那一行；消息很矮时可以探出消息顶边
+      const y = Math.max(10 - h, Math.min(mr.height - h, e.clientY - mr.top - h - 10));
+      const x = Math.max(br.left + 8, Math.min(br.right - w - 14, e.clientX - w / 2)) - mr.left;
+      tools.style.top = `${y}px`; tools.style.left = `${x}px`;
+    });
     pop.addEventListener('contextmenu', (e) => {
+      const todoEl = e.target.closest('.todo[data-todo]');
+      if (todoEl) {
+        const td = todoByUid(todoEl.dataset.todo);
+        if (!td) return;
+        e.preventDefault(); ensureFlows();
+        return openMenu(todoMenu(td), { x: e.clientX, y: e.clientY }, { ctx: { todo: td } });
+      }
+      const rowEl = e.target.closest('.row[data-id]');
+      if (rowEl && state.view === 'inbox' && rowEl.dataset.id === state.tid) { e.preventDefault(); return openMenu(threadMenu(), { x: e.clientX, y: e.clientY }); }
       const msgEl = e.target.closest('.msg.in');
       if (!msgEl || e.target.closest('a, .tools')) return;
       const msg = msgByUid(msgEl.dataset.uid);
@@ -1620,7 +1660,7 @@
       else if (e.key === '/') { e.preventDefault(); run('search:on'); }
       else if (k === 'r') { const ta = $('.cbox textarea:not(:disabled)'); if (ta) { e.preventDefault(); ta.focus(); } }
       else if (state.view === 'inbox' && cur()) {
-        if (k === 'n') { e.preventDefault(); run('t:session'); } else if (k === 't') { e.preventDefault(); run('t:todo'); } else if (k === 'e') { e.preventDefault(); run('t:archive'); }
+        if (k === 'e') { e.preventDefault(); run('t:archive'); }
       }
       return undefined;
     }
