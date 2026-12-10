@@ -556,6 +556,7 @@ def _todo_item(row: sqlite3.Row, names: dict[str, str], selfs: set[str]) -> dict
         "title": row["task_title"] or "",
         "note": row["todo_note"] or "",
         "text": row["subject"] or _preview(body),
+        "full": str(body.get("text") or "")[:1200],
         "sender": {k: v for k, v in _sender(row, kind, names, selfs).items() if k in {"name", "avatar"}},
         "ts": row["received_ts"],
         "by": "xn" if task_text(row) else "me",
@@ -629,6 +630,7 @@ def build_today(period: str = "today") -> dict[str, Any]:
                     "sender": {"name": who["name"], "avatar": who["avatar"]},
                     "ts": r["received_ts"],
                     "text": _snip(r["subject"] or r["content"] or "", 80),
+                    "full": str(r["content"] or "")[:1200],
                     "why": r["maybe_note"] or r["watcher_reason"] or "",
                 }
             )

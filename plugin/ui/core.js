@@ -364,7 +364,7 @@
       const today = d.period === 'today';
       const now = new Date(nowTs() * 1000);
       const all = [...(d.carry || [])].reverse().concat(d.todos || []).map((t, i) => {
-        const p = t.title ? { ask: t.title, ctx: t.task } : t.by === 'xn' ? splitTask(t.task) : { ask: t.note || plain(t.text).slice(0, 40) || '处理这条消息', ctx: '' };
+        const p = todoText(t);
         return { ...t, no: i + 1, ask: p.ask, ctx: p.ctx || `${t.sender.name} · ${t.thread_title}`, old: t.ts < d.since_ts };
       });
       const m = {
@@ -397,7 +397,7 @@
       return `<div class="todo${t.done ? ' done' : ''}" data-todo="${esc(t.uid)}">
         <span class="todo-no">${pad(t.no)}</span>
         <button class="todo-check" aria-pressed="${t.done}" title="${t.done ? '改回未完成' : '标为完成'}" type="button">${TICK}</button>
-        <button class="todo-body" data-jump="${esc(t.uid)}" data-tid="${esc(t.thread_id)}" title="回到原消息" type="button">
+        <button class="todo-body" data-jump="${esc(t.uid)}" data-tid="${esc(t.thread_id)}" data-peek="todo" type="button">
           <span class="todo-ask">${esc(t.ask)}</span>
           <span class="todo-ctx">${av(t.sender.avatar, t.sender.name)}<span class="todo-ctx-t">${esc(t.ctx)}</span></span>
           <time>${relTime(t.ts)}</time>
@@ -431,7 +431,7 @@
     // 可能与你有关：助手拿不准的，转成待办或标成不用管
     function maybeHtml(m) {
       return m.maybe.map((x) => `<div class="mb" data-mb="${esc(x.uid)}">
-        <button class="mb-body" data-jump="${esc(x.uid)}" data-tid="${esc(x.thread_id)}" title="回到原消息" type="button">
+        <button class="mb-body" data-jump="${esc(x.uid)}" data-tid="${esc(x.thread_id)}" data-peek="maybe" type="button">
           <span class="mb-t">${esc(x.text)}</span>
           <span class="mb-ctx">${av(x.sender.avatar, x.sender.name)}<span>${esc([x.sender.name, x.thread_title].filter((v, i, a) => v && a.indexOf(v) === i).join(' · '))}${x.why ? `　${esc(x.why)}` : ''}</span></span>
         </button>
@@ -1095,6 +1095,66 @@
       const prompt = [flow ? flow.prompt : THREAD_LEAD, '', `- 来源：${t.kind === 'group' ? `飞书群「${t.title}」` : `和 ${t.title} 的飞书私聊`}`, `- 最新一条的 UID：${last.uid}`, '', '最近的对话：', ...lines].join('\n');
       return startSession({ title: flow ? `${flow.label}：${t.title}` : `处理对话：${t.title}`, prompt, uids: [last.uid] });
     }
+
+    // 待办条目显示的事项和说明：助手起的标题优先，其次拆它记下的那句话，手动加的用备注或原文开头
+    const todoText = (t) => (t.title ? { ask: t.title, ctx: t.task } : t.by === 'xn' ? splitTask(t.task) : { ask: t.note || plain(t.text).slice(0, 40) || '处理这条消息', ctx: '' });
+
+    /* ───────── 悬停看全文 ─────────
+       总览页的条目为了省地方只显示一行。鼠标停在条目上一会儿，旁边浮出完整内容：
+       事项全文、助手的说明、原消息。它不挡鼠标，移开、点击、滚动就收起。 */
+    let peekEl = null; let peekTimer = 0; let peekFor = null;
+    function closePeek() {
+      clearTimeout(peekTimer); peekTimer = 0; peekFor = null;
+      if (peekEl) { peekEl.remove(); peekEl = null; }
+    }
+    function peekHtml(kind, uid) {
+      let title = ''; let note = ''; let full = ''; let who = ''; let ts = 0;
+      if (kind === 'todo') {
+        const t = todoByUid(uid); if (!t) return '';
+        const p = todoText(t); title = p.ask || ''; note = p.ctx || ''; full = t.full || ''; ts = t.ts;
+        who = [t.sender && t.sender.name, t.thread_title].filter((v, i, a) => v && a.indexOf(v) === i).join(' · ');
+      } else {
+        let x = null; Object.values(data.today).forEach((d) => (d.maybe || []).forEach((m) => { if (m.uid === uid) x = m; }));
+        if (!x) return '';
+        title = x.text || ''; note = x.why || ''; full = x.full || ''; ts = x.ts;
+        who = [x.sender && x.sender.name, x.thread_title].filter((v, i, a) => v && a.indexOf(v) === i).join(' · ');
+      }
+      const same = (a, b) => plain(a).replace(/\s+/g, '') === plain(b).replace(/\s+/g, '');
+      return `<div class="peek-t">${esc(title)}</div>
+        <div class="peek-who">${esc(who)}${ts ? `<time>${mailTime(ts)}</time>` : ''}</div>
+        ${note && !same(note, title) ? `<div class="peek-sec"><b>${esc(AN())}的说明</b><p>${esc(note)}</p></div>` : ''}
+        ${full && !same(full, title) ? `<div class="peek-sec"><b>原消息</b><p>${esc(plain(full))}${full.length >= 1200 ? '…' : ''}</p></div>` : ''}
+        <div class="peek-foot">点击回到原消息 · 右键更多操作</div>`;
+    }
+    function openPeek(target) {
+      const html = peekHtml(target.dataset.peek, target.dataset.jump);
+      if (!html || menuEl) return;
+      if (peekEl) peekEl.remove();
+      peekEl = doc.createElement('div');
+      peekEl.className = 'peek';
+      peekEl.innerHTML = html;
+      pop.appendChild(peekEl);
+      // 右边放得下就贴在条目右边，放不下看左边，再不行放到条目下方或上方
+      const pr = pop.getBoundingClientRect(); const r = target.closest('.todo, .mb').getBoundingClientRect();
+      const w = peekEl.offsetWidth; const h = peekEl.offsetHeight; const W = pop.clientWidth; const H = pop.clientHeight;
+      let x; let y;
+      if (r.right - pr.left + 10 + w <= W - 8) { x = r.right - pr.left + 10; y = r.top - pr.top; }
+      else if (r.left - pr.left - 10 - w >= 8) { x = r.left - pr.left - 10 - w; y = r.top - pr.top; }
+      else { x = r.left - pr.left + 44; y = r.bottom - pr.top + 6; if (y + h > H - 8) y = r.top - pr.top - h - 6; }
+      peekEl.style.left = `${Math.max(8, Math.min(W - w - 8, x))}px`;
+      peekEl.style.top = `${Math.max(8, Math.min(H - h - 8, y))}px`;
+    }
+    pop.addEventListener('mouseover', (e) => {
+      const target = e.target.closest && e.target.closest('[data-peek]');
+      if (target === peekFor) return;
+      closePeek();
+      if (!target) return;
+      peekFor = target;
+      peekTimer = setTimeout(() => { if (peekFor === target && target.isConnected) openPeek(target); }, 380);
+    });
+    pop.addEventListener('mouseleave', closePeek);
+    pop.addEventListener('mousedown', closePeek, true);
+    pop.addEventListener('wheel', closePeek, { passive: true, capture: true });
 
     /* ───────── 菜单 ───────── */
     function closeMenu() {
