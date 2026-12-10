@@ -319,6 +319,13 @@ async function pollWindows() {
       await attachWindow(t);
     }
   }
+  // 入口被别的进程移走时补回去：重启时旧进程退出前会移除入口，可能发生在新进程放好之后
+  for (const entry of sessions.values()) {
+    try {
+      const there = await entry.session.evaluate(`!!(window.__tinyInbox && document.querySelector('[data-testid="sidebar-nav-item-tiny-inbox"]'))`);
+      if (!there) await entry.session.evaluate(cdp.buildInjectionSource(lastCounts).script);
+    } catch {}
+  }
 }
 
 async function sseLoop() {

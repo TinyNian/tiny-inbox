@@ -1189,14 +1189,15 @@
       if (!ta || !t || !td || state.busy.send) return;
       const text = ta.value.trim();
       if (!text) return;
-      const target = state.picked.size === 1 ? [...state.picked][0] : td.reply_uid;
+      const pickedOne = state.picked.size === 1;
+      const target = pickedOne ? [...state.picked][0] : td.reply_uid;
       const errEl = $('.send-err');
       if (!target) { if (errEl) { errEl.textContent = '这段对话里没有可以回复的消息'; errEl.hidden = false; } return; }
       const asXn = (state.who === 'xn' && t.kind === 'group') || t.with_bot;
       state.busy.send = true;
       const box = ta.closest('.cbox'); box.classList.add('sending'); ta.disabled = true;
       if (errEl) errEl.hidden = true;
-      const res = await call('reply', { uid: target, body: text, identity: asXn ? 'bot' : 'user' });
+      const res = await call('reply', { uid: target, body: text, identity: asXn ? 'bot' : 'user', quote: pickedOne });
       state.busy.send = false;
       if (!ta.isConnected) { if (!res.ok) toast(res.error || '没发出去', 'err'); return; }
       box.classList.remove('sending'); ta.disabled = false;
@@ -1560,7 +1561,8 @@
       }
       return undefined;
     });
-    // 悬浮工具条贴着鼠标所在的高度，长消息里也够得着；横向不超出消息区
+    // 悬浮工具条：鼠标进入一条消息时放到鼠标上方，之后停在原地等着被点；
+    // 只有鼠标在长消息里离它远了（超过 90px）才挪过来，往它那边移动时不会跟着跑
     pop.addEventListener('mousemove', (e) => {
       const msgEl = e.target.closest && e.target.closest('.msg.in');
       if (!msgEl || msgEl.classList.contains('menu-on') || e.target.closest('.tools')) return;
@@ -1568,10 +1570,20 @@
       if (!tools || !box) return;
       const mr = msgEl.getBoundingClientRect(), br = box.getBoundingClientRect();
       const w = tools.offsetWidth || 250, h = tools.offsetHeight || 30;
-      // 放在鼠标上方，不盖住正在看的那一行；消息很矮时可以探出消息顶边
+      if (tools.dataset.set === '1') {
+        const tr = tools.getBoundingClientRect();
+        const dy = e.clientY < tr.top ? tr.top - e.clientY : e.clientY - tr.bottom;
+        const dx = e.clientX < tr.left ? tr.left - e.clientX : e.clientX > tr.right ? e.clientX - tr.right : 0;
+        if (dy < 90 && dx < 220) return;
+      }
       const y = Math.max(10 - h, Math.min(mr.height - h, e.clientY - mr.top - h - 10));
       const x = Math.max(br.left + 8, Math.min(br.right - w - 14, e.clientX - w / 2)) - mr.left;
-      tools.style.top = `${y}px`; tools.style.left = `${x}px`;
+      tools.style.top = `${y}px`; tools.style.left = `${x}px`; tools.dataset.set = '1';
+    });
+    pop.addEventListener('mouseout', (e) => {
+      const msgEl = e.target.closest && e.target.closest('.msg.in');
+      if (!msgEl || (e.relatedTarget && msgEl.contains(e.relatedTarget))) return;
+      const tools = $('.tools', msgEl); if (tools) delete tools.dataset.set;
     });
     pop.addEventListener('contextmenu', (e) => {
       const todoEl = e.target.closest('.todo[data-todo]');
