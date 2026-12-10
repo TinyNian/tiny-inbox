@@ -6,6 +6,8 @@
 
 ![麻薯主题的主页](docs/images/home-mochi.png)
 
+![麻薯主题的白桃配色](docs/images/home-mochi-peach.png)
+
 截图里是 `tools/sandbox.py` 的虚构数据。
 
 ## 它做什么
