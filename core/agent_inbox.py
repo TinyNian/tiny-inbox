@@ -431,9 +431,14 @@ def poll_lark_once(cfg: dict[str, Any], seed_only: bool = False) -> tuple[int, l
 
             # lark-cli returns desc by default; iterate oldest -> newest
             ordered = list(reversed(messages))
+            prev_sender_id = ""
             for msg in ordered:
                 if not isinstance(msg, dict):
                     continue
+                # 这条是不是紧跟在助手的话后面（主人接着助手的话往下说，不点名也是在对它说）
+                _cur_sender = msg.get("sender") if isinstance(msg.get("sender"), dict) else {}
+                follows_assistant = prev_sender_id in self_bot_ids
+                prev_sender_id = str(_cur_sender.get("id") or "")
                 mid = str(msg.get("message_id") or "")
                 if not mid or mid in seen_set:
                     continue
@@ -454,9 +459,12 @@ def poll_lark_once(cfg: dict[str, Any], seed_only: bool = False) -> tuple[int, l
                     continue
                 if self_open_id and sender_id == self_open_id:
                     # 主人自己的发言一般不入库；在群里点名叫助手的那几句要留下，交给值守当指令
-                    if not owner_calls_assistant(channel_label, str(msg.get("content") or "")):
+                    owner_followup = channel_label.startswith("群聊:") and follows_assistant
+                    if not (owner_followup or owner_calls_assistant(channel_label, str(msg.get("content") or ""))):
                         continue
                     sender_name = inbox_profile.profile()["owner_name"]
+                else:
+                    owner_followup = False
                 if sender_id in self_bot_ids or sender_name == inbox_profile.profile()["assistant_name"]:
                     continue
 
@@ -482,6 +490,7 @@ def poll_lark_once(cfg: dict[str, Any], seed_only: bool = False) -> tuple[int, l
                         "received_ts": int(time.time()),
                         "acked": False,
                         "delivered_sessions": [],
+                        "owner_followup": owner_followup,
                     }
                 )
 

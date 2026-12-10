@@ -65,7 +65,7 @@ TASK_ONLY_CHAT_IDS: set[str] = set()
 KNOWN_OTHER_BOT_NAMES = {"多维表格助手", "开发者小助手", "审批", "飞书助手", "管理员小助手"}
 
 # 协议文本只在常驻会话的第 1 轮发给模型。改了协议就改这个版本号，下一批消息会自动换一个新会话
-PROTOCOL_VERSION = "2026-12-10-owner-call"
+PROTOCOL_VERSION = "2026-12-10-chat-context"
 
 WATCHER_JSON_PROTOCOL = """### 渠道与行为分级（必须严格遵守）
 1. `mode == "group_auto_reply"`（白名单可回复群）或 `mode == "dm_to_bot"`（同事私聊助手）：
@@ -75,10 +75,21 @@ WATCHER_JSON_PROTOCOL = """### 渠道与行为分级（必须严格遵守）
    - 如果是派活、需求确认、收集资料、需要主人拍板或处理的正事：选 `"task"`（不要替主人乱承诺；若是 `@助手` 找你转达给主人，可以选 `"reply_and_task"`，在 `reply_text` 里简短回一句「收到，我先帮你记下来转给主人」）。
 2. `mode == "group_task_only"`（只记待办群）：
    - **绝对禁止回复**（`action` 只能是 `"task"` 或 `"ignore"`）。只看有没有需要主人跟进的任务/决策；有就提炼简洁清晰的 `task_summary`，没有就 `"ignore"`。
-3. `mode == "group_owner_call"`（主人自己在群里点名叫你）：
+3. `mode == "group_owner_call"`（主人自己在群里点名叫你，或者紧接着你的话继续往下说）：
    - 这是主人给你的话，照他说的做：让你说什么、接谁的话、陪谁聊，就在 `reply_text` 里说（`"reply"`）。不要把它记成待办（不用 `"task"`、`"maybe"`）。他只是提到你、并不需要你出声时选 `"ignore"`。
 4. `mode == "dm_to_owner"`（同事直接私聊主人本人）：
    - **绝对禁止回复**（`action` 只能是 `"task"`、`"maybe"` 或 `"ignore"`，绝不能替主人回他的私聊）。只判断是否含待办/要处理的事项；有就提炼 `task_summary`。
+
+### 你现在在哪里
+你不是在工作区里和主人单独对话。每条消息的 `channel` 就是你所在的地方：`群聊:某群` 是一个多人飞书群，群里的人和其他机器人都能看到你的回复；`私聊助手:某人` 是那个人和你的私聊。
+- 「这里」「上下文」「刚才」「大家」说的都是这个群或这段私聊里的对话，也就是 `recent_context`。
+- 这个会话启动时带进来的工作区记忆、周计划、项目文件，是你的背景知识，不是当前的对话。不要把它们当成别人在问的「上下文」，也不要在群里复述其中的内容（项目进展、待办、文件名），除非主人在当前这条消息里明确让你说。
+
+### 群里的上下文
+群消息带一个 `recent_context`：这个群在这条消息之前的最近对话，从旧到新，主人、你自己和其他机器人说的都在里面。
+- 先读 `recent_context` 再判断这条消息在说什么。有人说「看看上下文」「接着聊」「刚才那个」「有人叫你」，指的都是这里的群聊内容，不是你的项目记忆或工作文件。
+- 只叫了你的名字、没说别的事，就去 `recent_context` 里找最近谁在等你接话、等你回答，直接接那句话，不要只回「在呢」。
+- `reply_text` 只回当前这条消息，不要把 `recent_context` 里的旧消息逐条再回一遍。
 
 ### 要不要主人处理，分三档（所有 mode 通用）
 送到你这里的群消息都已经提到了主人或助手，但提到不等于在等主人处理，按内容判断：
@@ -307,7 +318,7 @@ def is_addressed(item: dict[str, Any], rules: dict[str, Any] | None = None) -> b
     names = list(ident.get("owner_mention_names") or OWNER_MENTION_NAMES) + list(ident.get("self_bot_names") or SELF_BOT_NAMES)
     names += ["所有人", "_all", "all"]
     content = str(item.get("content") or "")
-    if any(re.search(r"@\s*" + re.escape(n) + r"(?![A-Za-z0-9_])", content, re.I) for n in names if n):
+    if item.get("owner_followup") or any(re.search(r"@\s*" + re.escape(n) + r"(?![A-Za-z0-9_])", content, re.I) for n in names if n):
         return True
     # 助手的名字不带 @ 直接出现在话里，也算提到了它
     return _names_assistant(content, rules, at_only=False)
@@ -376,7 +387,9 @@ def classify_message(item: dict[str, Any], rules: dict[str, Any] | None = None) 
     if owner_oid and sender_id == owner_oid:
         # 主人自己的话只在一种情况下处理：在允许助手开口的群里点名叫它
         ch, cid = str(item.get("channel") or ""), str(item.get("chat_id") or "")
-        if (cid in auto_reply_ids or ch in auto_reply_names) and _names_assistant(str(item.get("content") or ""), cfg, at_only=False):
+        if (cid in auto_reply_ids or ch in auto_reply_names) and (
+            item.get("owner_followup") or _names_assistant(str(item.get("content") or ""), cfg, at_only=False)
+        ):
             return "group_owner_call", False
         return "skip", False
 
@@ -471,6 +484,61 @@ def run_decision_runner(
     return out_obj, ""
 
 
+def _context_from_db(chat_id: str, before_ts: float, limit: int) -> list[dict[str, str]]:
+    """拿不到飞书的实时记录时，用库里存的这个群的消息凑上下文（缺主人没点名助手的那些发言）。"""
+    conn = inbox_store.connect_db()
+    try:
+        rows = conn.execute(
+            "SELECT sender_name, sent_at, content, bot_reply_text FROM messages WHERE source = 'lark' AND chat_id = ? AND received_ts < ? "
+            "ORDER BY received_ts DESC LIMIT ?",
+            (chat_id, before_ts or time.time(), limit),
+        ).fetchall()
+    finally:
+        conn.close()
+    out: list[dict[str, str]] = []
+    for r in reversed(rows):
+        out.append({"sender": r["sender_name"] or "", "time": str(r["sent_at"] or "")[-8:], "text": str(r["content"] or "")[:240]})
+        if r["bot_reply_text"]:
+            out.append({"sender": PROFILE["assistant_name"], "time": "", "text": str(r["bot_reply_text"])[:240]})
+    return out
+
+
+def fetch_chat_context(chat_id: str, current_mid: str, before_ts: float = 0, limit: int = 12) -> list[dict[str, str]]:
+    """这个群在当前消息之前的最近对话，从旧到新。主人、助手自己和其他机器人说的都在里面。"""
+    if not chat_id.startswith("oc_"):
+        return []
+    lark_bin = str((inbox_profile.load_config().get("lark") or {}).get("bin") or "lark-cli")
+    try:
+        proc = subprocess.run(
+            [lark_bin, "im", "+chat-messages-list", "--as", "user", "--chat-id", chat_id, "--no-reactions", "--page-size", str(limit + 8), "--format", "json"],
+            capture_output=True, text=True, timeout=20, env=build_exec_env(), check=False,
+        )
+        raw = proc.stdout
+        payload = json.loads(raw[raw.index("{"):]) if proc.returncode == 0 and "{" in raw else {}
+        msgs = (payload.get("data") or {}).get("messages") or []
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        msgs = []
+    if not msgs:
+        return _context_from_db(chat_id, before_ts, limit)
+    ordered = list(reversed(msgs))  # 飞书返回的是新的在前
+    ids = [str(m.get("message_id") or "") for m in ordered]
+    if current_mid in ids:
+        ordered = ordered[: ids.index(current_mid)]
+    out: list[dict[str, str]] = []
+    for m in ordered[-limit:]:
+        if not isinstance(m, dict) or m.get("deleted") or str(m.get("msg_type") or "") == "system":
+            continue
+        sender = m.get("sender") if isinstance(m.get("sender"), dict) else {}
+        out.append(
+            {
+                "sender": str(sender.get("name") or sender.get("id") or ""),
+                "time": str(m.get("create_time") or "")[-8:],
+                "text": str(m.get("content") or "").strip()[:240],
+            }
+        )
+    return out
+
+
 def invoke_persistent_session(
     batch: list[dict[str, Any]],
     rules: dict[str, Any] | None = None,
@@ -494,6 +562,19 @@ def invoke_persistent_session(
         conv_id = ""
         turn_count = 0
 
+    # 每个群取一次最近的对话，批里同一个群的消息共用
+    ctx_cache: dict[str, list[dict[str, str]]] = {}
+
+    def _ctx(m: dict[str, Any]) -> list[dict[str, str]]:
+        cid = str(m.get("chat_id") or "")
+        if dry_run or not str(m.get("channel") or "").startswith("群聊:") or not cid:
+            return []
+        mid = str(m["uid"]).split(":", 1)[-1]
+        key = f"{cid}:{mid}"
+        if key not in ctx_cache:
+            ctx_cache[key] = fetch_chat_context(cid, mid, float(m.get("received_ts") or 0))
+        return ctx_cache[key]
+
     prompt_payload = {
         "now": now_dt().strftime("%Y-%m-%d %H:%M"),
         "messages": [
@@ -507,6 +588,7 @@ def invoke_persistent_session(
                 "sent_at": m["sent_at"],
                 "msg_type": m["msg_type"],
                 "content": str(m.get("content") or "")[:900],
+                "recent_context": _ctx(m),
             }
             for m in batch
         ],
