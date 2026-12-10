@@ -20,7 +20,8 @@
     "max_message_age_hours": 6,
     "max_batch_size": 12,
     "notify_owner_dm_on_new_tasks": true,
-    "judge_unmentioned_group": false
+    "judge_unmentioned_group": false,
+    "max_bot_reply_rounds": 4
   },
   "prefilter_rules": []
 }

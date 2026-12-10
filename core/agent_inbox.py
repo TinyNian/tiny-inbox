@@ -453,7 +453,10 @@ def poll_lark_once(cfg: dict[str, Any], seed_only: bool = False) -> tuple[int, l
                 if msg_type == "system":
                     continue
                 if self_open_id and sender_id == self_open_id:
-                    continue
+                    # 主人自己的发言一般不入库；在群里点名叫助手的那几句要留下，交给值守当指令
+                    if not owner_calls_assistant(channel_label, str(msg.get("content") or "")):
+                        continue
+                    sender_name = inbox_profile.profile()["owner_name"]
                 if sender_id in self_bot_ids or sender_name == inbox_profile.profile()["assistant_name"]:
                     continue
 
@@ -750,6 +753,12 @@ def trigger_watcher_async(cfg: dict[str, Any]) -> None:
         log(f"[watcher] spawn failed: {exc}")
 
 
+def owner_calls_assistant(channel_label: str, content: str) -> bool:
+    """主人在群里的这句话有没有点到助手的名字（@ 或直接叫名字都算）。"""
+    name = inbox_profile.profile()["assistant_name"]
+    return channel_label.startswith("群聊:") and bool(name) and name.lower() in content.lower()
+
+
 def ingest_lark_ws_event(obj: dict[str, Any], cfg: dict[str, Any]) -> int:
     mid = str(obj.get("message_id") or obj.get("id") or "")
     if not mid:
@@ -773,11 +782,12 @@ def ingest_lark_ws_event(obj: dict[str, Any], cfg: dict[str, Any]) -> int:
     chat_map = {str(c.get("chat_id")): str(c.get("name") or c.get("chat_id")) for c in (lark_cfg.get("chats") or []) if isinstance(c, dict) and c.get("chat_id")}
     user_map = {str(u.get("open_id")): str(u.get("name") or u.get("open_id")) for u in (lark_cfg.get("users") or []) if isinstance(u, dict) and u.get("open_id")}
 
-    # 主人 自己发给助手的私聊不触发自动回复循环；主人 在群里发言同样跳过
-    if self_open_id and sender_id == self_open_id:
+    # 主人自己发给助手的私聊不触发自动回复循环；群里的发言只留点名叫助手的那几句
+    is_owner = bool(self_open_id and sender_id == self_open_id)
+    if is_owner and not (chat_type == "group" and owner_calls_assistant("群聊:", str(obj.get("content") or ""))):
         return 0
 
-    sender_name = user_map.get(sender_id) or sender_id
+    sender_name = inbox_profile.profile()["owner_name"] if is_owner else (user_map.get(sender_id) or sender_id)
     if chat_type == "p2p":
         channel_label = f"私聊助手:{sender_name}"
         bucket = f"bot_p2p:{chat_id or sender_id}"

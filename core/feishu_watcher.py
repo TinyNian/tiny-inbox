@@ -65,16 +65,19 @@ TASK_ONLY_CHAT_IDS: set[str] = set()
 KNOWN_OTHER_BOT_NAMES = {"多维表格助手", "开发者小助手", "审批", "飞书助手", "管理员小助手"}
 
 # 协议文本只在常驻会话的第 1 轮发给模型。改了协议就改这个版本号，下一批消息会自动换一个新会话
-PROTOCOL_VERSION = "2026-12-10-three-tier"
+PROTOCOL_VERSION = "2026-12-10-owner-call"
 
 WATCHER_JSON_PROTOCOL = """### 渠道与行为分级（必须严格遵守）
 1. `mode == "group_auto_reply"`（白名单可回复群）或 `mode == "dm_to_bot"`（同事私聊助手）：
-   - 如果 `is_bot_sender == true`：**绝对禁止回复**（`action` 只能是 `"task"` 或 `"ignore"`），防止机器人互相回复刷屏。
+   - 如果 `is_bot_sender == true` 且 `bot_may_reply == false`：**绝对禁止回复**（`action` 只能是 `"task"` 或 `"ignore"`），防止机器人互相回复刷屏。
+   - 如果 `is_bot_sender == true` 且 `bot_may_reply == true`：对方机器人明确 @ 了你，可以接话（`"reply"`），按人格写，简短，一次只回一条；觉得没必要接就 `"ignore"`。系统会限制连续接话的轮数，到上限后 `bot_may_reply` 会变成 false。
    - 如果是日常闲聊、打招呼、开玩笑、或者明确 `@助手` 找你聊天：判断值不值得回；值得回就选 `"reply"`（若同时含任务选 `"reply_and_task"`），按上方助手飞书人格写 `reply_text`；如果是大家正常互聊不需要助手插嘴，就选 `"ignore"`。
    - 如果是派活、需求确认、收集资料、需要主人拍板或处理的正事：选 `"task"`（不要替主人乱承诺；若是 `@助手` 找你转达给主人，可以选 `"reply_and_task"`，在 `reply_text` 里简短回一句「收到，我先帮你记下来转给主人」）。
 2. `mode == "group_task_only"`（只记待办群）：
    - **绝对禁止回复**（`action` 只能是 `"task"` 或 `"ignore"`）。只看有没有需要主人跟进的任务/决策；有就提炼简洁清晰的 `task_summary`，没有就 `"ignore"`。
-3. `mode == "dm_to_owner"`（同事直接私聊主人本人）：
+3. `mode == "group_owner_call"`（主人自己在群里点名叫你）：
+   - 这是主人给你的话，照他说的做：让你说什么、接谁的话、陪谁聊，就在 `reply_text` 里说（`"reply"`）。不要把它记成待办（不用 `"task"`、`"maybe"`）。他只是提到你、并不需要你出声时选 `"ignore"`。
+4. `mode == "dm_to_owner"`（同事直接私聊主人本人）：
    - **绝对禁止回复**（`action` 只能是 `"task"`、`"maybe"` 或 `"ignore"`，绝不能替主人回他的私聊）。只判断是否含待办/要处理的事项；有就提炼 `task_summary`。
 
 ### 要不要主人处理，分三档（所有 mode 通用）
@@ -127,6 +130,8 @@ def load_rules_config() -> dict[str, Any]:
             "max_message_age_hours": 6,
             "max_batch_size": 12,
             "notify_owner_dm_on_new_tasks": True,
+            # 机器人 @ 助手时，同一个群里最多连续接几轮；0 表示机器人的话一律不回
+            "max_bot_reply_rounds": 4,
         },
         "prefilter_rules": [],
     }
@@ -302,7 +307,42 @@ def is_addressed(item: dict[str, Any], rules: dict[str, Any] | None = None) -> b
     names = list(ident.get("owner_mention_names") or OWNER_MENTION_NAMES) + list(ident.get("self_bot_names") or SELF_BOT_NAMES)
     names += ["所有人", "_all", "all"]
     content = str(item.get("content") or "")
-    return any(re.search(r"@\s*" + re.escape(n) + r"(?![A-Za-z0-9_])", content, re.I) for n in names if n)
+    if any(re.search(r"@\s*" + re.escape(n) + r"(?![A-Za-z0-9_])", content, re.I) for n in names if n):
+        return True
+    # 助手的名字不带 @ 直接出现在话里，也算提到了它
+    return _names_assistant(content, rules, at_only=False)
+
+
+def _names_assistant(content: str, rules: dict[str, Any] | None, at_only: bool) -> bool:
+    ident = (rules or {}).get("identity") or {}
+    prefix = r"@\s*" if at_only else ""
+    return any(re.search(prefix + re.escape(n), content, re.I) for n in (ident.get("self_bot_names") or SELF_BOT_NAMES) if n)
+
+
+BOT_REPLIED = ("auto_replied", "replied_and_task_logged")
+
+
+def bot_reply_rounds(chat_id: str, rules: dict[str, Any] | None = None) -> int:
+    """这个群里，从最近一次真人发言之后，助手已经连续回了机器人几轮。"""
+    if not chat_id:
+        return 0
+    other_bots = set(((rules or {}).get("channels") or {}).get("known_other_bot_names") or KNOWN_OTHER_BOT_NAMES)
+    conn = inbox_store.connect_db()
+    try:
+        rows = conn.execute(
+            "SELECT sender_name, sender_id, sender_type, triage FROM messages WHERE source = 'lark' AND chat_id = ? ORDER BY received_ts DESC, rowid DESC LIMIT 60",
+            (chat_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    rounds = 0
+    for r in rows:
+        is_bot = (r["sender_type"] or "") in {"app", "bot"} or (r["sender_id"] or "").startswith("cli_") or (r["sender_name"] or "") in other_bots
+        if not is_bot:
+            break
+        if (r["triage"] or "") in BOT_REPLIED:
+            rounds += 1
+    return rounds
 
 
 def classify_message(item: dict[str, Any], rules: dict[str, Any] | None = None) -> tuple[str, bool]:
@@ -331,7 +371,13 @@ def classify_message(item: dict[str, Any], rules: dict[str, Any] | None = None) 
     sender_id = str(item.get("sender_id") or "")
     sender_name = str(item.get("sender_name") or "")
     sender_type = str(item.get("sender_type") or "")
-    if sender_id == owner_oid or sender_id in self_bot_ids or sender_name in self_bot_names:
+    if sender_id in self_bot_ids or sender_name in self_bot_names:
+        return "skip", False
+    if owner_oid and sender_id == owner_oid:
+        # 主人自己的话只在一种情况下处理：在允许助手开口的群里点名叫它
+        ch, cid = str(item.get("channel") or ""), str(item.get("chat_id") or "")
+        if (cid in auto_reply_ids or ch in auto_reply_names) and _names_assistant(str(item.get("content") or ""), cfg, at_only=False):
+            return "group_owner_call", False
         return "skip", False
 
     is_bot_sender = (
@@ -456,6 +502,7 @@ def invoke_persistent_session(
                 "channel": m["channel"],
                 "mode": m["_mode"],
                 "is_bot_sender": m["_is_bot_sender"],
+                "bot_may_reply": bool(m.get("_bot_may_reply")),
                 "sender_name": m["sender_name"],
                 "sent_at": m["sent_at"],
                 "msg_type": m["msg_type"],
@@ -703,6 +750,15 @@ def process_pending(dry_run: bool = False, max_batch: int = 12) -> dict[str, Any
                 copy = dict(it)
                 copy["_mode"] = mode
                 copy["_is_bot_sender"] = is_bot
+                # 机器人明确 @ 了助手时可以接话，但同一个群里连续回机器人有轮数上限，真人说话后重新计数
+                max_rounds = int(guard.get("max_bot_reply_rounds", 4) or 0)
+                copy["_bot_may_reply"] = bool(
+                    is_bot
+                    and mode == "group_auto_reply"
+                    and max_rounds > 0
+                    and _names_assistant(str(it.get("content") or ""), rules, at_only=True)
+                    and bot_reply_rounds(str(it.get("chat_id") or ""), rules) < max_rounds
+                )
                 candidates.append(copy)
 
             if changed_skip:
@@ -745,7 +801,7 @@ def process_pending(dry_run: bool = False, max_batch: int = 12) -> dict[str, Any
             is_bot = bool(msg["_is_bot_sender"])
 
             # 物理硬门禁：再次校验绝对不允许回复的场景
-            can_reply = mode in {"group_auto_reply", "dm_to_bot"} and not is_bot
+            can_reply = mode == "group_owner_call" or (mode in {"group_auto_reply", "dm_to_bot"} and (not is_bot or bool(msg.get("_bot_may_reply"))))
             did_reply = False
             if action in {"reply", "reply_and_task"} and reply_text:
                 if can_reply and not dry_run:
@@ -757,7 +813,7 @@ def process_pending(dry_run: bool = False, max_batch: int = 12) -> dict[str, Any
                     log(f"[guard] blocked reply for {uid} (mode={mode}, is_bot={is_bot})")
 
             did_task = False
-            if action in {"task", "reply_and_task"} and task_summary:
+            if action in {"task", "reply_and_task"} and task_summary and mode != "group_owner_call":  # 主人自己说的话不记成他的待办
                 did_task = True
                 tasks_to_add.append(
                     {
@@ -781,7 +837,7 @@ def process_pending(dry_run: bool = False, max_batch: int = 12) -> dict[str, Any
             elif did_reply:
                 triage = "auto_replied"
                 note = f"助手已自动回复：{reply_text[:60]}"
-            elif action == "maybe":
+            elif action == "maybe" and mode != "group_owner_call":
                 triage = "maybe_related"
                 maybe_note = maybe_note or reason
                 note = f"可能与你有关：{maybe_note or '拿不准要不要处理'}"
