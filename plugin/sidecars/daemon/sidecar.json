@@ -1,0 +1,11 @@
+{
+  "command": "node",
+  "args": [
+    "--max-old-space-size=96",
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Tiny Inbox",
+  "description": "Zero-ASAR left-sidebar badge and floating light popover for Feishu, Assistant watcher, and email.",
+  "has_web_ui": false
+}

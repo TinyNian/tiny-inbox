@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+*.db
+*.db-shm
+*.db-wal
+api.json
+mail_secrets.json
+.env

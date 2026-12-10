@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "runner": {
+    "type": "agy",
+    "model": "",
+    "max_turns_per_session": 60,
+    "timeout_sec": 90
+  },
+  "identity": {
+    "owner_open_id": "ou_主人自己的 open_id",
+    "self_bot_ids": ["cli_助手机器人的 app_id", "ou_助手机器人的 open_id"],
+    "self_bot_names": ["助手在飞书里显示的名字"]
+  },
+  "channels": {
+    "auto_reply_chat_ids": { "oc_允许助手开口的群": "群名，只是备注" },
+    "task_only_chat_ids": { "oc_只记待办不回复的群": "群名，只是备注" },
+    "known_other_bot_names": ["团队里其他机器人的名字，防止机器人互相回复"]
+  },
+  "guardrails": {
+    "max_message_age_hours": 6,
+    "max_batch_size": 12,
+    "notify_owner_dm_on_new_tasks": true,
+    "judge_unmentioned_group": false
+  },
+  "prefilter_rules": []
+}

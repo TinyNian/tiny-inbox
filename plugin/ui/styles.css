@@ -1,0 +1,19 @@
+/* 独立网页端的外壳：界面本身在 core.css，这里只管整页的底色。
+   麻薯是毛玻璃，后面需要一层有颜色的底，不然看起来是一片灰。 */
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { background: #ffffff; }
+html[data-theme="dark"] body { background: #0b0b0d; }
+html[data-look="mochi"] body {
+  background:
+    radial-gradient(60% 55% at 12% 8%, var(--wa) 0, transparent 70%),
+    radial-gradient(55% 60% at 92% 96%, var(--wb) 0, transparent 70%),
+    var(--wc);
+}
+html[data-look="mochi"] { --wa: #cfe4ff; --wb: #e3dcff; --wc: #eef3fa; }
+html[data-look="mochi"][data-pal="peach"] { --wa: #ffd9cf; --wb: #ffe9c9; --wc: #fbf1ec; }
+html[data-look="mochi"][data-pal="sesame"] { --wa: #e4e4e8; --wb: #d6d6dc; --wc: #f1f1f3; }
+html[data-look="mochi"][data-theme="dark"] { --wa: #1d3558; --wb: #33285a; --wc: #12151c; }
+html[data-look="mochi"][data-pal="peach"][data-theme="dark"] { --wa: #5a2c24; --wb: #4d3a1c; --wc: #181312; }
+html[data-look="mochi"][data-pal="sesame"][data-theme="dark"] { --wa: #2c2c30; --wb: #222226; --wc: #111112; }
+.gate { height: 100%; display: grid; place-items: center; font: 14px/1.7 -apple-system, "PingFang SC", sans-serif; color: #6b6b72; text-align: center; padding: 24px; }
+.gate code { font: 12.5px ui-monospace, Menlo, monospace; background: rgba(125, 125, 125, .14); padding: 2px 6px; border-radius: 5px; }

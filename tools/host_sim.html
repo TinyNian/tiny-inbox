@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>模拟 Antigravity 宿主</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; font: 14px/1.5 -apple-system, "PingFang SC", sans-serif; background: #fff; color: #18181b; }
+  body.dark { background: #0d0d0f; color: #e8e8ea; }
+  body[data-mochi] { background: linear-gradient(135deg, #ffd9cf, #ffe9c9 45%, #f3e3ff); }
+  body[data-mochi][data-mochi-variant="cloud"] { background: linear-gradient(135deg, #cfe4ff, #e6ecff 45%, #e3dcff); }
+  body[data-mochi].dark { background: linear-gradient(135deg, #2a2030, #1a1f2e); }
+  nav { width: 300px; padding: 200px 9px 0; border-right: 1px solid rgba(128,128,128,.2); }
+  nav a { display: block; height: 32px; padding: 6px 8px; color: inherit; text-decoration: none; }
+  main { flex: 1; padding: 40px; }
+  main p { max-width: 640px; opacity: .6; }
+  .bar { position: fixed; right: 12px; bottom: 12px; display: flex; gap: 6px; }
+  .bar button { font: 12px ui-monospace, Menlo, monospace; padding: 4px 8px; }
+</style>
+</head>
+<body>
+<nav><div data-testid="sidebar-navigation-items"><a href="/customizations" onclick="return false">Customizations</a></div></nav>
+<main><h1>宿主页面</h1><p>这是用来验收插件轻弹窗的模拟页：左边是假的导航栏，收件箱入口由插件脚本自己插进去。右下角的按钮模拟切换皮肤。</p>
+<textarea placeholder="宿主自己的输入框，用来确认弹窗开着时在这里打字不受影响" style="width:420px;height:80px"></textarea></main>
+<div class="bar">
+  <button onclick="skin('hos','light')">Harness 浅</button><button onclick="skin('hos','dark')">Harness 深</button>
+  <button onclick="skin('mochi','light','peach')">麻薯 白桃</button><button onclick="skin('mochi','light','cloud')">麻薯 云朵</button><button onclick="skin('mochi','dark','sesame')">麻薯 芝麻深</button>
+  <button onclick="skin('none','light')">都不开</button>
+</div>
+<script>
+  function skin(kind, mode, pal) {
+    const b = document.body;
+    ['data-hos', 'data-hos-theme', 'data-mochi', 'data-mochi-variant', 'data-mochi-theme'].forEach((a) => b.removeAttribute(a));
+    b.classList.toggle('dark', mode === 'dark');
+    if (kind === 'hos') { b.setAttribute('data-hos', ''); b.setAttribute('data-hos-theme', mode); }
+    if (kind === 'mochi') { b.setAttribute('data-mochi', ''); b.setAttribute('data-mochi-variant', pal); b.setAttribute('data-mochi-theme', mode); }
+  }
+  skin('hos', 'light');
+  const enc = encodeURIComponent;
+  const H = { 'X-Inbox-Token': 'sandbox', 'Content-Type': 'application/json' };
+  const get = (p, q) => fetch(p + (q ? '?' + new URLSearchParams(q) : ''), { headers: H }).then((r) => r.json());
+  const post = (p, b) => fetch(p, { method: 'POST', headers: H, body: JSON.stringify(b || {}) }).then((r) => r.json());
+  // 和 sidecars/daemon/main.mjs 的 handleRpc 对应
+  const R = {
+    health: () => get('/api/health'), threads: (p) => get('/api/threads', { q: p.q || '' }),
+    thread: (p) => get('/api/thread', { id: p.id || '', limit: p.limit || '', before: p.before || '', around: p.around || '' }),
+    today: (p) => get('/api/today', { period: p.period || 'today' }),
+    thread_ack: (p) => post('/api/threads/ack', p), thread_archive: (p) => post('/api/threads/archive', p), todo_done: (p) => post('/api/todos/done', p), triage: (p) => post('/api/messages/triage', p), action_add: (p) => post('/api/actions', p),
+    todo: (p) => post('/api/messages/todo', p), reply: (p) => post('/api/messages/reply', p), sync: () => post('/api/sync'),
+    media_b64: (p) => get(`/api/media/lark-b64/${enc(p.message_id)}/${enc(p.file_key)}`, { channel: p.channel || '' }),
+    avatars: (p) => post('/api/avatars/batch', p), shortcuts: () => get('/api/shortcuts'), save_shortcuts: (p) => post('/api/shortcuts', p),
+    feedback_list: (p) => get('/api/feedback', { status: p.status || 'open' }), feedback_add: (p) => post('/api/feedback', p), feedback_resolve: (p) => post('/api/feedback/resolve', p),
+    watcher_config: () => get('/api/watcher/config'), save_watcher_config: (p) => post('/api/watcher/config', p),
+    save_mail_account: (p) => post('/api/mail-accounts', p), test_mail_account: (p) => post('/api/mail-accounts/test', p),
+    start_conversation: (p) => { window.__started = (window.__started || []).concat([p]); return Promise.resolve({ ok: true }); },
+  };
+  window.__tinyInboxRpc = (raw) => {
+    const { id, action, payload } = JSON.parse(raw);
+    (R[action] ? R[action](payload || {}) : Promise.resolve({ ok: false, error: '未知操作：' + action }))
+      .catch((e) => ({ ok: false, error: String(e) }))
+      .then((res) => window.__tinyInbox._resolve(id, res));
+  };
+  (async () => {
+    const css = await fetch('/core.css').then((r) => r.text());
+    window.__TINY_INBOX_BOOT__ = { binding: '__tinyInboxRpc', codeHash: 'sim', initialCounts: null, css };
+    for (const src of ['/core.js', '/_client.js']) await new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = ok; document.body.appendChild(s); });
+    const es = new EventSource('/api/events?token=sandbox');
+    es.addEventListener('inbox', (e) => window.__tinyInbox.onCounts(JSON.parse(e.data).counts));
+  })();
+</script>
+</body>
+</html>

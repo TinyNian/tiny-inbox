@@ -1,0 +1,16 @@
+{
+  "name": "tiny-inbox",
+  "displayName": "Tiny Inbox",
+  "version": "0.1.0",
+  "description": "本机运行的个人收件箱：把飞书群聊私聊、邮箱和其他来源的消息收到一处，由你的助手值守（代回、记待办、标出可能与你有关的），在侧边栏里直接看、回复和转待办。",
+  "author": {
+    "name": "TinyNian",
+    "url": "https://github.com/TinyNian"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开收件箱看看有没有新消息",
+    "把 Gmail 里最新的未读邮件同步到收件箱",
+    "今天助手替我经手了哪些事"
+  ]
+}
