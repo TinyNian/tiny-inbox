@@ -688,7 +688,7 @@ def send_assistant_reply(message_id: str, text: str) -> bool:
         return False
     env = build_exec_env()
     proc = subprocess.run(
-        [sys.executable, str(FAST_SEND_SCRIPT), "--as", "bot", "--reply", message_id, "--text", text.strip()],
+        [sys.executable, str(FAST_SEND_SCRIPT), "--as", "bot", "--reply", message_id, f"--text={text.strip()}"],
         cwd=str(VAULT_ROOT),
         env=env,
         capture_output=True,
@@ -712,7 +712,7 @@ def notify_owner_tasks(added_tasks: list[dict[str, str]]) -> bool:
     text = "\n".join(lines)
     env = build_exec_env()
     proc = subprocess.run(
-        [sys.executable, str(FAST_SEND_SCRIPT), "--as", "bot", "--to", "自己", "--text", text, "--force-resend"],
+        [sys.executable, str(FAST_SEND_SCRIPT), "--as", "bot", "--to", "自己", f"--text={text}", "--force-resend"],
         cwd=str(VAULT_ROOT),
         env=env,
         capture_output=True,

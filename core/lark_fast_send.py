@@ -88,6 +88,7 @@ def run_lark_json(
     argv: list[str],
     cwd: Path | None = None,
     profile: str | None = None,
+    stdin_text: str | None = None,
 ) -> tuple[int, dict[str, Any], str]:
     cmd = ["lark-cli"]
     if profile:
@@ -97,6 +98,7 @@ def run_lark_json(
         cmd,
         cwd=str(cwd) if cwd else None,
         env=cli_env(),
+        input=stdin_text,
         capture_output=True,
         text=True,
         check=False,
@@ -310,6 +312,7 @@ def send_single_item(
     cwd: Path | None = None,
     is_reply: bool = False,
     profile: str | None = None,
+    stdin_text: str | None = None,
 ) -> tuple[int, dict[str, Any], str]:
     subcmd = "+messages-reply" if is_reply else "+messages-send"
     argv = [
@@ -324,7 +327,7 @@ def send_single_item(
         "--format",
         "json",
     ]
-    return run_lark_json(argv, cwd=cwd, profile=profile)
+    return run_lark_json(argv, cwd=cwd, profile=profile, stdin_text=stdin_text)
 
 
 def handle_recall(message_ids: list[str], identity: str, profile: str | None = None) -> int:
@@ -524,13 +527,15 @@ def main(argv: list[str] | None = None) -> int:
     if cleaned_body:
         content_flag = "--markdown" if is_markdown else "--text"
         idem = make_idem_key(resolved["id"], f"{content_flag}:{cleaned_body}", args.force_resend)
+        # 通过 stdin 传正文，避免 lark-cli 将 @ 开头的消息当成 @file 读取或将 "-" 误判为 stdin 占位符
         rc, data, raw = send_single_item(
             target_flags,
             effective_identity,
-            [content_flag, cleaned_body],
+            [content_flag, "-"],
             idem,
             is_reply=is_reply,
             profile=profile,
+            stdin_text=cleaned_body,
         )
         err_code = ((data.get("error") or {}).get("code")) if isinstance(data, dict) else None
         if rc != 0 or not data.get("ok"):
