@@ -97,6 +97,8 @@
   /* ───────── 左侧导航里的入口和未读红点 ───────── */
   function ensureNavStyle() {
     if (document.getElementById(NAV_STYLE_ID)) return;
+    const parent = document.head || document.documentElement;
+    if (!parent) return;
     const style = document.createElement('style');
     style.id = NAV_STYLE_ID;
     style.textContent = [
@@ -108,7 +110,7 @@
       '.tiny-inbox-nav-badge{margin-left:auto;min-width:17px;height:17px;padding:0 5px;border-radius:99px;background:#D9463E;color:#fff;font-size:11px;font-weight:600;line-height:17px;text-align:center;font-variant-numeric:tabular-nums;flex:none;}',
       '.tiny-inbox-nav-badge[hidden]{display:none !important;}',
     ].join('');
-    document.head.appendChild(style);
+    parent.appendChild(style);
   }
   function updateNavBadge() {
     if (!navBadge) return;
@@ -204,18 +206,27 @@
     if (disposed || scanTimer) return;
     scanTimer = setTimeout(() => { scanTimer = null; mountNavEntry(); }, 120);
   }
-  navObserver = new MutationObserver(scheduleMount);
-  skinObserver = new MutationObserver(syncSkin);
-  if (document.body) {
+  let booted = false;
+  function bootDom() {
+    if (disposed || booted || !document.body) return;
+    booted = true;
+    navObserver = new MutationObserver(scheduleMount);
+    skinObserver = new MutationObserver(syncSkin);
     navObserver.observe(document.body, { childList: true, subtree: true });
     const attributeFilter = ['class', 'data-theme', 'data-mochi', 'data-mochi-variant', 'data-mochi-theme', 'data-hos', 'data-hos-theme'];
     skinObserver.observe(document.body, { attributes: true, attributeFilter });
     skinObserver.observe(document.documentElement, { attributes: true, attributeFilter });
+    mountNavEntry();
+    rpc('health').then((r) => {
+      if (r?.ok && r.counts) { counts = r.counts; updateNavBadge(); }
+    });
   }
-  mountNavEntry();
-  rpc('health').then((r) => {
-    if (r?.ok && r.counts) { counts = r.counts; updateNavBadge(); }
-  });
+  if (document.body) {
+    bootDom();
+  } else {
+    document.addEventListener('DOMContentLoaded', bootDom, { once: true });
+    window.addEventListener('load', bootDom, { once: true });
+  }
 
   window.__tinyInbox = {
     codeHash: CODE_HASH,
@@ -231,6 +242,8 @@
     },
     stop() {
       disposed = true;
+      document.removeEventListener('DOMContentLoaded', bootDom);
+      window.removeEventListener('load', bootDom);
       if (scanTimer) clearTimeout(scanTimer);
       navObserver?.disconnect();
       skinObserver?.disconnect();
