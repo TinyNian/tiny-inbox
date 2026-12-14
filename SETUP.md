@@ -39,6 +39,15 @@ lark-cli auth login --scope "im:message.send_as_user"
 - `config.json` 的 `lark`：`self_open_id` 填主人的 open_id，`self_bot_ids` 填助手机器人的 app_id 和 open_id，`users` 和 `chats` 填要收哪些人的私聊、哪些群。不用飞书就把 `enabled` 设为 `false`。
 - `~/.agent-inbox/rules.json`：`identity` 填同样的 ID；`channels.auto_reply_chat_ids` 是允许助手开口的群，`task_only_chat_ids` 是只记待办不回复的群。问主人：哪些群可以让助手开口。没列进去的群助手不会回复。
 
+### 飞书同步频率和升级
+
+保存配置后重启收件箱后台。升级时保留原来的 `config.json` 和 `state.json`，不要重新运行 `poll-once --seed`，它会将查到的消息记为已见。首次加入白名单的会话只建立起点，不把旧消息当成新待办。
+
+- 默认由 `event_ws_enabled` 控制机器人长连接。若同一个应用已有独立进程接收事件并负责回复，请设 `event_ws_enabled: false` 和 `external_bot_replies: true`，并填好 `self_bot_ids`。收件箱仍会补查白名单内的历史，明确 @ 该机器人的消息只入库。后一个开关默认关闭。
+- `check_changes_sec` 默认 180 秒，最低 60 秒。按用户身份批量搜索白名单内最近有变化的会话。需要当前账号有消息搜索权限。搜索结果可能延迟，权限不足或私聊 ID 暂时无法解析时，相关消息等逐会话核对时再收取。
+- `poll_interval_sec` 控制逐会话核对间隔，默认 3600 秒。旧配置里小于 600 秒的值按 3600 秒处理，不改配置文件。每个会话从上次成功位置往前重叠两分钟，翻完所有页才记录进度。`page_size` 是单页条数，上限 50。要提前核对可用「立即同步」或 `tiny-inbox poll-once`。
+- `tiny-inbox status` 中的 `cli` 是上轮执行飞书命令的次数，一条命令可能对应多个接口请求。收到月额度错误 `99991403` 时，历史采集暂停至北京时间下月，长连接保持原设置。机器人回复等接口仍受飞书额度限制。
+
 ## 4. 助手的值守人格
 
 `~/.agent-inbox/persona.md`。按主人已有的人格和个人资料文件写一份精简版：助手是谁、说话的语气、哪些事不替主人答应、主人负责哪些方向和在做哪些项目。最后一项决定「可能与你有关」判得准不准，要写具体。
